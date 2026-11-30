@@ -530,7 +530,14 @@ body { height: auto; min-height: 100%; }
 .fu-inner main .tab button::after { display: none; }
 .fu-inner main .tab button:hover { border-color: #fb8b24; color: #c25f05; background: #fff; }
 .fu-inner main .tab button.active { border-color: #1d5191; background: #1d5191; color: #fff; }
-.fu-inner main .tab-container { overflow: visible; }
+/* style.css limits this box to 300px; on phones the buttons are taller and ran over the card below. */
+.fu-inner main .tab-container { max-height: none; overflow: visible; }
+@media (max-width: 575px) {
+    /* The tabs sit in a nested container: without this they are narrower than the content below. */
+    .fu-inner main .container.text-center > .tab-container { margin-left: -12px; margin-right: -12px; }
+    .fu-inner main .tab { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; margin-bottom: 18px; }
+    .fu-inner main .tab button { width: auto; min-height: 46px; padding: 8px 10px; font-size: 13.5px; line-height: 1.25; white-space: normal; }
+}
 .fu-inner main .tabcontent { padding: 26px 0 0; border: 0; animation: none; }
 
 /* Steps (admission pages) */

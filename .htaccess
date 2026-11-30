@@ -81,3 +81,16 @@
         </If>
     </FilesMatch>
 </IfModule>
+
+# PHP version of the website (Laravel 13 needs PHP 8.4). Kept in git because
+# every deploy restores this file; without it the site falls back to the
+# server default PHP. Same block as WHM/cPanel > MultiPHP Manager writes.
+# Only on the cPanel server: a local WAMP has no ea-php84 handler.
+<IfFile "/usr/local/cpanel/version">
+# php -- BEGIN cPanel-generated handler, do not edit
+# Set the “ea-php84” package as the default “PHP” programming language.
+<IfModule mime_module>
+  AddHandler application/x-httpd-ea-php84 .php .php8 .phtml
+</IfModule>
+# php -- END cPanel-generated handler, do not edit
+</IfFile>

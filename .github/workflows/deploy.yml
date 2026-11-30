@@ -120,6 +120,17 @@ jobs:
             chmod 600 .env
             chmod -R 775 storage bootstrap/cache
 
+            # When the deploy logs in as root, files it writes belong to root and
+            # cPanel (which works as the site user) can no longer change them, e.g.
+            # MultiPHP Manager fails on .htaccess. Give everything to the site user.
+            if [ "$(id -u)" = "0" ]; then
+              SITE_USER="$(stat -c %U "$(dirname "$(dirname "$APP")")")"   # owner of public_html
+              if [ -n "$SITE_USER" ] && [ "$SITE_USER" != "root" ]; then
+                chown -R "$SITE_USER":"$(id -gn "$SITE_USER")" "$APP"
+                echo "== Files given to $SITE_USER"
+              fi
+            fi
+
             if [ "$MIGRATE_OK" != "1" ]; then
               echo "STOP: the code is deployed, but 'artisan migrate' failed. Read the Database part above."
               exit 1
