@@ -428,7 +428,7 @@
         <div class="fu-footer-bottom">
             <div class="container">
                 <span>&copy; {{ date('Y') }} The Future University. All rights reserved.</span>
-                <span>Designed and developed by <a href="{{ route('CESD') }}">CESD</a></span>
+                <span>Designed and developed by <a href="{{ route('CESD') }}">CESD</a> & <a href="{{ route('CTS') }}">CTS</a></span>
             </div>
         </div>
     </footer>
