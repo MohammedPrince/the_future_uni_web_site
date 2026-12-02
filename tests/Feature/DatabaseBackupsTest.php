@@ -30,6 +30,16 @@ class DatabaseBackupsTest extends TestCase
         File::put(dirname($this->dir) . '/outside.sql', 'secret');
         config(['site.db_backups_path' => $this->dir]);
 
+        // Email backups: archives folder and a small mail folder.
+        File::ensureDirectoryExists($this->dir . '-email');
+        File::put($this->dir . '-email/email_backup-2026-11-01-full.tar.gz', 'tgz');
+        File::put($this->dir . '-email/mail.snar', 'snar');
+        File::ensureDirectoryExists($this->dir . '-mail/fu.edu.sd/info/cur');
+        File::ensureDirectoryExists($this->dir . '-mail/fu.edu.sd/info/.Trash/cur');
+        File::put($this->dir . '-mail/fu.edu.sd/info/cur/1.eml', 'Subject: hello');
+        File::put($this->dir . '-mail/fu.edu.sd/info/.Trash/cur/2.eml', 'Subject: old');
+        config(['site.email_backups_path' => $this->dir . '-email', 'site.email_source_path' => $this->dir . '-mail']);
+
         $this->admin = (new User())->forceFill([
             'id' => 0, 'username' => 'test', 'user_fullname' => 'Test', 'isAdmin' => '1', 'del' => 0,
             'password' => Hash::make('right-password'),
@@ -39,6 +49,8 @@ class DatabaseBackupsTest extends TestCase
     protected function tearDown(): void
     {
         File::deleteDirectory($this->dir);
+        File::deleteDirectory($this->dir . '-email');
+        File::deleteDirectory($this->dir . '-mail');
         File::delete(dirname($this->dir) . '/outside.sql');
         parent::tearDown();
     }
@@ -115,6 +127,64 @@ class DatabaseBackupsTest extends TestCase
         $this->assertFileDoesNotExist($this->dir . '/fu-2026-11-02.sql.gz');
         $this->assertFileExists($this->dir . '/.htaccess');
         $this->assertFileExists($this->dir . '/sub/hidden.sql');
+    }
+
+    public function test_email_backups_are_listed_downloaded_and_deleted_on_their_own()
+    {
+        $this->unlocked()->get('/db_backups')->assertOk()
+            ->assertSee('Email backups in')
+            ->assertSee('email_backup-2026-11-01-full.tar.gz')
+            ->assertDontSee('value="mail.snar"', false)
+            ->assertSee('Back up email now');
+
+        $response = $this->unlocked()->get('/db_backups/file/email_backup-2026-11-01-full.tar.gz?set=email')->assertOk();
+        $this->assertSame('tgz', file_get_contents($response->baseResponse->getFile()->getPathname()));
+
+        // Each folder only serves its own files; mail.snar is never served.
+        $this->unlocked()->get('/db_backups/file/email_backup-2026-11-01-full.tar.gz')->assertNotFound();
+        $this->unlocked()->get('/db_backups/file/fu-2026-11-01.sql?set=email')->assertNotFound();
+        $this->unlocked()->get('/db_backups/file/mail.snar?set=email')->assertNotFound();
+
+        $this->unlocked()->post('/db_backups/delete', ['set' => 'email', 'all' => '1'])
+            ->assertRedirect('/db_backups#email-backups')->assertSessionHas('success', '1 file(s) deleted.');
+        $this->assertFileDoesNotExist($this->dir . '-email/email_backup-2026-11-01-full.tar.gz');
+        $this->assertFileExists($this->dir . '-email/mail.snar');
+        $this->assertFileExists($this->dir . '/fu-2026-11-01.sql');
+    }
+
+    public function test_email_backup_command_and_folder_protection()
+    {
+        $email = new \App\Support\EmailBackup();
+        $this->assertSame([
+            'tar',
+            '--listed-incremental=' . $this->dir . '-email/mail.snar',
+            '--exclude=*/.Trash', '--exclude=*/.Junk', '--exclude=*/.Spam',
+            '-czf', $this->dir . '-email/x.tar.gz',
+            $this->dir . '-mail',
+        ], $email->command('x.tar.gz'));
+
+        $this->assertTrue($email->prepareFolder());
+        $this->assertStringContainsString('Require all denied', file_get_contents($this->dir . '-email/.htaccess'));
+        $this->assertMatchesRegularExpression('/^email_backup-\d{4}-\d{2}-\d{2}-full\.tar\.gz$/', $email->archiveName(true));
+
+        // The button needs an unlocked page.
+        $this->actingAs($this->admin)->post('/db_backups/email')->assertSessionHas('failure');
+    }
+
+    public function test_email_backup_runs_with_gnu_tar()
+    {
+        if (DIRECTORY_SEPARATOR !== '/' || !str_contains((string) @shell_exec('tar --version 2>/dev/null'), 'GNU tar')) {
+            $this->markTestSkipped('Needs GNU tar (runs on the Linux server).');
+        }
+        File::delete($this->dir . '-email/mail.snar');
+
+        $this->artisan('backup:email')->assertSuccessful();
+        $archive = glob($this->dir . '-email/email_backup-*-full.tar.gz')[0] ?? null;
+        $this->assertNotNull($archive);
+        $list = (string) shell_exec('tar -tzf ' . escapeshellarg($archive));
+        $this->assertStringContainsString('info/cur/1.eml', $list);
+        $this->assertStringNotContainsString('.Trash', $list);
+        $this->assertSame('600', substr(sprintf('%o', fileperms($archive)), -3));
     }
 
     public function test_block_web_access_writes_htaccess()

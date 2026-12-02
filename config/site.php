@@ -11,6 +11,13 @@ return [
     // (/home/fuedusd/public_html/repositories/the_future_uni_web_site -> /home/fuedusd/public_html/databases).
     'db_backups_path' => env('DB_BACKUPS_PATH', dirname(base_path(), 2) . DIRECTORY_SEPARATOR . 'databases'),
 
+    // Admin > Database Backups > Email backups: tar archives of the cPanel mail folder.
+    // Defaults: /home/fuedusd/public_html/email_backup and /home/fuedusd/mail.
+    'email_backups_path' => env('EMAIL_BACKUPS_PATH', dirname(base_path(), 2) . DIRECTORY_SEPARATOR . 'email_backup'),
+    'email_source_path' => env('EMAIL_SOURCE_PATH', dirname(base_path(), 3) . DIRECTORY_SEPARATOR . 'mail'),
+    // GNU tar (needed for --listed-incremental).
+    'tar_binary' => env('TAR_BINARY', 'tar'),
+
     'defaults' => [
         // Contact
         'contact_email' => 'info@fu.edu.sd',
