@@ -170,6 +170,107 @@
         </div>
         @endif
 
+        {{-- 2c. Clean up public_html --}}
+        <div class="card" id="cleanup">
+            <div class="card-header"><h5 class="card-title mb-0">Clean up public_html (delete for good)</h5></div>
+            <div class="card-body">
+                @if (!$cleanupRoot)
+                    <p class="text-muted">No <code>public_html</code> folder found in <code>{{ $env['Account scan root'] }}</code>.</p>
+                @else
+                <p>Click a folder name to open it. Ticked files and folders (with everything inside them) are <b>deleted permanently</b> (no undo, no trash).
+                   🔒 items are needed and cannot be deleted. A yellow note means the folder may still be used by a site or app: check before deleting it.</p>
+
+                @php $crumbs = $cleanupDir === '' ? [] : explode('/', $cleanupDir); @endphp
+                <p class="sec-path mb-2" style="font-size:14px">
+                    📁 <a href="{{ route('security.index') }}#cleanup">public_html</a>
+                    @foreach ($crumbs as $i => $part)
+                        / <a href="{{ route('security.index', ['dir' => implode('/', array_slice($crumbs, 0, $i + 1))]) }}#cleanup">{{ $part }}</a>
+                    @endforeach
+                    @if (count($crumbs))
+                        &nbsp; <a class="btn btn-sm btn-outline-secondary py-0" href="{{ route('security.index', count($crumbs) > 1 ? ['dir' => implode('/', array_slice($crumbs, 0, -1))] : []) }}#cleanup">⬆ Up</a>
+                    @endif
+                </p>
+
+                <form method="POST" action="{{ route('security.cleanup') }}" onsubmit="var n=this.querySelectorAll('.c-box:checked').length; if(!n){alert('Tick at least one item.');return false;} return confirm('Permanently delete '+n+' item(s), with everything inside the folders? This cannot be undone.')">
+                    @csrf
+                    <input type="hidden" name="dir" value="{{ $cleanupDir }}">
+                    <div style="max-height:560px; overflow:auto">
+                    <table class="table table-sm table-hover sec-table">
+                        <tr>
+                            <th><input type="checkbox" title="Select all" onclick="document.querySelectorAll('.c-box').forEach(c=>c.checked=this.checked)"></th>
+                            <th>Name</th><th>Type</th><th>Files</th><th>Size</th><th>Modified</th><th>Owner</th><th>Note</th>
+                        </tr>
+                        @if (!count($cleanup))
+                            <tr><td colspan="8" class="text-muted">This folder is empty.</td></tr>
+                        @endif
+                        @foreach ($cleanup as $e)
+                            <tr @if ($e['blocked']) style="background:#fdecea" @endif>
+                                <td>
+                                    @if ($e['keep']) <span title="{{ $e['keep'] }}">🔒</span>
+                                    @else <input type="checkbox" name="names[]" value="{{ $e['name'] }}" class="c-box"> @endif
+                                </td>
+                                <td class="sec-path">
+                                    @if ($e['kind'] === 'folder')
+                                        📁 <a href="{{ route('security.index', ['dir' => $e['rel']]) }}#cleanup">{{ $e['name'] }}</a>
+                                    @else
+                                        {{ $e['name'] }}
+                                    @endif
+                                </td>
+                                <td>{{ $e['kind'] }}</td>
+                                <td>{{ $e['files'] }}</td>
+                                <td>{{ number_format($e['bytes'] / 1024, 0) }} KB</td>
+                                <td>{{ $e['mtime'] ? date('Y-m-d H:i', $e['mtime']) : '-' }}</td>
+                                <td>{{ $e['owner'] }}</td>
+                                <td>
+                                    @if ($e['keep']) <span class="sec-badge sec-ok">{{ $e['keep'] }}</span> @endif
+                                    @if ($e['warning']) <span class="sec-badge sec-medium">{{ $e['warning'] }}</span> @endif
+                                    @if ($e['blocked']) <span class="sec-badge sec-high">came back (blocked)</span> @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </table>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" name="block" value="1" id="cblock" checked>
+                        <label class="form-check-label" for="cblock">Delete them again automatically if they come back (checked every 5 minutes)</label>
+                    </div>
+                    <div class="row g-2 align-items-center">
+                        <div class="col-auto"><input type="text" name="confirm" class="form-control" placeholder="Type DELETE" autocomplete="off" required style="width:160px"></div>
+                        <div class="col-auto"><button class="btn btn-danger">Delete selected for good</button></div>
+                    </div>
+                </form>
+
+                @if (count($blocked))
+                    <h6 class="mt-4">Deleted again whenever they come back</h6>
+                    <table class="table table-sm sec-table">
+                        <tr><th>Name</th><th>Blocked</th><th>By</th><th>Came back</th><th>Last time</th><th></th></tr>
+                        @foreach ($blocked as $name => $b)
+                            <tr>
+                                <td class="sec-path">{{ $name }}</td>
+                                <td>{{ $b['added'] ?? '-' }}</td>
+                                <td>{{ $b['by'] ?? '-' }}</td>
+                                <td>{{ $b['returned'] ?? 0 }} time(s)</td>
+                                <td>{{ $b['last_returned'] ?? '-' }}</td>
+                                <td>
+                                    <form method="POST" action="{{ route('security.unblock') }}" class="m-0">
+                                        @csrf <input type="hidden" name="name" value="{{ $name }}">
+                                        <button class="btn btn-sm btn-outline-secondary">Stop</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </table>
+                    <form method="POST" action="{{ route('security.purge') }}">
+                        @csrf <button class="btn btn-sm btn-outline-danger">Check now</button>
+                    </form>
+                    <p class="small text-muted mt-2">The automatic check needs this cPanel cron job (Cron Jobs, every minute):<br>
+                        <code>/opt/cpanel/ea-php84/root/usr/bin/php {{ base_path('artisan') }} schedule:run &gt;/dev/null 2&gt;&amp;1</code><br>
+                        If an item keeps coming back, something is recreating it: look at section 4 (cron jobs and processes) and run a full scan for a hidden backdoor.</p>
+                @endif
+                @endif
+            </div>
+        </div>
+
         {{-- 3. Kick out --}}
         <div class="card">
             <div class="card-header"><h5 class="card-title mb-0">3. Kick the attacker out</h5></div>

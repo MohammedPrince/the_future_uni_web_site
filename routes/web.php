@@ -142,6 +142,9 @@ Route::middleware(['adminType', 'throttle:30,1'])->prefix('security_scan')->grou
     Route::post('/undo', [SecurityScanController::class, 'undo'])->name('security.undo');
     Route::post('/restore-index', [SecurityScanController::class, 'restoreIndex'])->name('security.restore');
     Route::post('/kick', [SecurityScanController::class, 'kick'])->name('security.kick');
+    Route::post('/cleanup', [SecurityScanController::class, 'cleanup'])->name('security.cleanup');
+    Route::post('/unblock', [SecurityScanController::class, 'unblock'])->name('security.unblock');
+    Route::post('/purge-blocked', [SecurityScanController::class, 'purgeBlocked'])->name('security.purge');
 });
 
 // Maintenance commands (admin + own password again).

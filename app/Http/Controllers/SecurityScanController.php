@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\PublicHtmlCleanup;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -18,6 +19,8 @@ use Illuminate\Support\Str;
  *  - Only files listed by the last scan can be quarantined; files are MOVED
  *    (never deleted) to storage/app/security-quarantine and renamed so they
  *    cannot execute.
+ *  - Exception: "Clean up public_html" permanently deletes top-level items of
+ *    public_html that the admin selects and confirms (see PublicHtmlCleanup).
  *  - No user input ever reaches a shell. The only shell commands are fixed,
  *    read-only ones (crontab -l, ps).
  */
@@ -64,7 +67,9 @@ class SecurityScanController extends Controller
         'long base64 payload'           => '~base64_decode\s*\(\s*[\'"][A-Za-z0-9+/=\r\n]{300,}~',
         'long hex payload'              => '~(?:\\\\x[0-9a-fA-F]{2}){40,}~',
         'chr() chain obfuscation'       => '~(?:chr\s*\(\s*\d+\s*\)\s*\.\s*){12,}~i',
-        'known webshell name'           => '~(?:FilesMan|b374k|c99shell|r57shell|IndoXploit|AlfaTeam|wso_version|WSOsetcookie|Mini\s?Shell|marijuana\s?shell|\$auth_pass\s*=)~i',
+        // "FilesMan" (WSO shell) must match exactly: in any case it also hits normal
+        // words like "filesmanager" in Moodle and other software.
+        'known webshell name'           => '~\bFilesMan\b|(?i:b374k|c99shell|r57shell|IndoXploit|AlfaTeam|wso_version|WSOsetcookie|Mini\s?Shell|marijuana\s?shell)|\$auth_pass\s*=~',
     ];
 
     /** Text from this specific injection (any text file). */
@@ -168,6 +173,8 @@ PHP;
             return view('admin.security_scan', ['locked' => true]);
         }
 
+        $dir = $this->cleanupDir($request);
+
         return view('admin.security_scan', [
             'locked'   => false,
             'env'      => $this->environmentInfo(),
@@ -178,7 +185,73 @@ PHP;
             'procs'    => $this->runFixed('ps x -o pid,user,etime,args 2>&1'),
             'meId'     => auth()->id(),
             'batches'  => $this->quarantineBatches(),
+            'cleanupRoot' => PublicHtmlCleanup::root(),
+            'cleanupDir'  => $dir,
+            'cleanup'  => (new PublicHtmlCleanup)->entries($dir),
+            'blocked'  => (new PublicHtmlCleanup)->blocklist(),
         ]);
+    }
+
+    /** The public_html sub-folder being browsed ('' = public_html itself). */
+    private function cleanupDir(Request $request): string
+    {
+        $dir = PublicHtmlCleanup::cleanRel((string) $request->input('dir', ''));
+        return ($dir !== null && (new PublicHtmlCleanup)->resolve($dir) !== null) ? $dir : '';
+    }
+
+    private function backToDir(string $dir)
+    {
+        return redirect()->to(route('security.index', $dir === '' ? [] : ['dir' => $dir]) . '#cleanup');
+    }
+
+    /** Permanently delete top-level items of public_html (optionally again whenever they return). */
+    public function cleanup(Request $request)
+    {
+        $this->ensureUnlocked($request);
+        $data = $request->validate([
+            'names'   => ['required', 'array', 'max:2000'],
+            'names.*' => ['string', 'max:255'],
+            'confirm' => ['required', 'in:DELETE'],
+        ], ['confirm.in' => 'Type DELETE (capital letters) to confirm.', 'names.required' => 'Tick at least one item.']);
+
+        $dir = $this->cleanupDir($request);
+        if ($dir !== (string) PublicHtmlCleanup::cleanRel((string) $request->input('dir', ''))) {
+            return $this->backToDir('')->with('failure', 'That folder no longer exists. Nothing was deleted.');
+        }
+
+        $r = (new PublicHtmlCleanup)->delete($data['names'], $dir, $request->boolean('block'), (string) optional(auth()->user())->username);
+        $this->audit('cleanup public_html', $r + ['dir' => $dir, 'block' => $request->boolean('block')], $request);
+
+        $msg = 'Deleted for good' . ($dir !== '' ? " from $dir" : '') . ': ' . (implode(', ', $r['deleted']) ?: 'nothing') . '.';
+        if ($request->boolean('block')) {
+            $msg .= ' They will be deleted again if they come back.';
+        }
+        if ($r['refused']) {
+            $msg .= ' Kept (needed): ' . implode(', ', $r['refused']) . '.';
+        }
+        if ($r['failed']) {
+            $msg .= ' Could NOT delete (owned by root? delete as root in WHM Terminal): ' . implode(', ', array_keys($r['failed'])) . '.';
+        }
+        return $this->backToDir($dir)->with($r['failed'] || $r['refused'] ? 'failure' : 'success', $msg);
+    }
+
+    public function unblock(Request $request)
+    {
+        $this->ensureUnlocked($request);
+        $name = (string) $request->input('name');
+        (new PublicHtmlCleanup)->unblock($name);
+        $this->audit('unblock public_html item', ['name' => $name], $request);
+        return $this->backToDir('')->with('success', "\"$name\" is no longer deleted automatically.");
+    }
+
+    public function purgeBlocked(Request $request)
+    {
+        $this->ensureUnlocked($request);
+        $done = (new PublicHtmlCleanup)->purgeBlocked();
+        $this->audit('purge blocked', $done, $request);
+        return $this->backToDir('')->with('success', $done
+            ? 'Came back and deleted again: ' . implode(', ', array_map(fn ($n, $s) => "$n ($s)", array_keys($done), $done))
+            : 'None of the blocked items has come back.');
     }
 
     public function unlock(Request $request)
@@ -250,6 +323,20 @@ PHP;
             $isPhp = in_array($ext, self::PHP_EXT, true);
             $mtime = @filemtime($path) ?: 0;
 
+            // Other copies of this scanner (e.g. a second checkout of the site) contain
+            // every pattern it looks for. List them quietly instead of as attacks.
+            if ($name === 'SecurityScanController.php' && str_ends_with($path, '/app/Http/Controllers/SecurityScanController.php')
+                && str_contains((string) $this->readSmall($path), 'class SecurityScanController extends Controller')) {
+                $add($path, 'Copy of this scanner', 'info', 'Another checkout of the website; it contains the patterns it searches for.');
+                return;
+            }
+
+            // WordPress file names where there is no WordPress: a common disguise for web shells.
+            if (preg_match('~^wp-(?:admin|login|config|load|settings|blog-header|cron|signup|trackback|activate|mail|links-opml)\.php$~i', $name)
+                && !is_dir(dirname($path) . '/wp-includes')) {
+                $add($path, 'WordPress name without WordPress', 'high', 'No wp-includes folder next to it: a disguised script.');
+            }
+
             // 1. Search Console verification files planted by the attacker
             if (preg_match('~^google[0-9a-f]{8,}\.html?$~i', $name)) {
                 $add($path, 'Google verification file', 'high', 'Used to claim Search Console ownership of the domain.');
@@ -266,9 +353,12 @@ PHP;
             }
 
             // 3. Disguised names: shell.php.jpg / photo.jpg.php
-            if (preg_match('~\.(?:php\d?|phtml|phar)\.[a-z0-9]{2,4}$~i', $name)
+            if (preg_match('~\.php\.(?:in|dist)$~i', $name)) {
+                // Templates shipped with libraries (e.g. HTMLPurifier Template.php.in).
+                $add($path, 'Template file', 'info', 'Usually part of a library; check only if it is new.');
+            } elseif (preg_match('~\.(?:php\d?|phtml|phar)\.[a-z0-9]{2,4}$~i', $name)
                 || preg_match('~\.(?:jpe?g|png|gif|ico|webp|txt|pdf)\.(?:php\d?|phtml|phar)$~i', $name)) {
-                $add($path, 'Double extension', 'high', 'Disguised script filename.');
+                $add($path, 'Double extension', 'high', 'Disguised script filename (on cPanel, Apache runs x.php.png as PHP).');
             }
 
             // 4. .htaccess
@@ -579,14 +669,7 @@ PHP;
     /** cPanel home (/home/fuedusd) or SECURITY_SCAN_ROOT, else the site. */
     private function accountRoot(): string
     {
-        $cfg = (string) config('app.security_scan_root');
-        if ($cfg !== '' && is_dir($cfg)) {
-            return $this->norm((string) realpath($cfg));
-        }
-        if (preg_match('~^(/home\d*/[^/]+)/~', $this->siteRoot() . '/', $m) && @is_readable($m[1])) {
-            return $m[1];
-        }
-        return $this->siteRoot();
+        return PublicHtmlCleanup::accountRoot();
     }
 
     /** The site's own front controllers: restore them instead of moving them. */

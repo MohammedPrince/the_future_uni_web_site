@@ -15,7 +15,9 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
-        // $schedule->command('inspire')->hourly();
+        // Files the attacker keeps putting back in public_html (admin > Security scan).
+        // Needs the cPanel cron job: * * * * * php .../artisan schedule:run
+        $schedule->command('security:purge-blocked')->everyFiveMinutes()->withoutOverlapping();
     }
 
     /**
