@@ -540,6 +540,31 @@ body { height: auto; min-height: 100%; }
 }
 .fu-inner main .tabcontent { padding: 26px 0 0; border: 0; animation: none; }
 
+/* About FU: President / Deputy President messages. The photo keeps its size instead of shrinking beside the text. */
+.fu-inner main .tabcontent .feature { align-items: flex-start; gap: 32px; }
+.fu-inner main .tabcontent .feature .circle { flex: none; width: 180px !important; height: 180px !important; margin: 0; border-radius: 50%; box-shadow: 0 0 0 6px #fff, 0 14px 30px rgba(16, 24, 40, .15); }
+.fu-inner main .tabcontent .feature .circle img { display: block; width: 100% !important; height: 100% !important; object-fit: cover; object-position: center top; }
+.fu-inner main .tabcontent .feature > div:last-child { flex: 1 1 auto; min-width: 0; }
+/* About FU: Board of Trustees cards. Same photo shape everywhere, names not cut at the card edge. */
+.fu-inner main .tabcontent .single-feature .desc-wrap { position: relative; padding: 14px 14px 0; }
+.fu-inner main .tabcontent .single-feature .desc-wrap img { display: block; width: 100%; height: auto; aspect-ratio: 399 / 520; object-fit: cover; object-position: center top; border-radius: 12px; }
+.fu-inner main .tabcontent .single-feature > div:not(.desc-wrap) { padding: 12px 16px 16px; }
+.fu-inner main .tabcontent .single-feature h6 { margin: 0; font-size: 15px; line-height: 1.35; }
+@media (max-width: 767px) {
+    .fu-inner main .tabcontent .feature { flex-direction: column; align-items: center; gap: 18px; }
+    .fu-inner main .tabcontent .feature .circle { width: 150px !important; height: 150px !important; }
+    .fu-inner main .tabcontent .feature > div:last-child { width: 100%; }
+    /* Two people per row on phones instead of one huge photo each. */
+    .fu-inner main .tabcontent .row { --bs-gutter-x: 14px; }
+    .fu-inner main .tabcontent .row > [class*="col-"], .fu-inner main .tabcontent .row > .col { flex: 0 0 50%; width: 50%; max-width: 50%; }
+    .fu-inner main .tabcontent .single-feature { margin-bottom: 14px; height: calc(100% - 14px); border-radius: 14px; }
+    .fu-inner main .tabcontent .single-feature .desc-wrap { padding: 8px 8px 0; }
+    .fu-inner main .tabcontent .single-feature .desc-wrap img { border-radius: 9px; }
+    .fu-inner main .tabcontent .single-feature > div:not(.desc-wrap) { padding: 9px 10px 12px; }
+    .fu-inner main .tabcontent .single-feature h6 { font-size: 13px; }
+    .fu-inner main .tabcontent .hr-sect { margin: 34px 0 16px; font-size: 21px; }
+}
+
 /* Steps (admission pages) */
 .fu-inner main .container_newenrollprocess { max-width: 1140px; padding: 50px 15px; }
 .fu-inner main .enrollment-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }

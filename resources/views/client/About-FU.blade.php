@@ -112,7 +112,7 @@
                 <button class="tablinks" onclick="openTab(event, 'Board Of Trustees')">Board Of Trustees</button>
             </div>
 
-            <div id="Board Of Trustees" class="tabcontent" style="display: block;">
+            <div id="Board Of Trustees" class="tabcontent">
                 <!-- <h3>FU Board Of Trustees</h3> -->
 
                 <div class="row">
@@ -571,7 +571,7 @@
 
             </div>
 
-            <div id="President" class="tabcontent">
+            <div id="President" class="tabcontent" style="display: block;">
 
                 <div class="feature">
                     <div class="circle" style="width: 120%; height: 120%; ">
